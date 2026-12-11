@@ -1,0 +1,78 @@
+Formula1 project
+
+Source (Landing): 
+- 6 data sources, placed in 'landing' volume
+- Data: 
+	csv- circuits, races
+	json- constructors, drivers, results, sprints(multi-line)
+- All tables stored as delta tables (which are paquet files with a transaction log)
+
+Bronze:
+- Imported using spark dataframe reader API into bronze with the addition of 2 ingestion metadata 
+ columns (source file and ingestion timestamp) to each table
+
+Silver:
+- Changed column names to snake case to maintain uniformity across tables
+- Dropped columns not needed for analytics like URL
+- Deduplication
+
+Gold:
+- Changed data to 3 dimension and 1 fact table to better arrange them for analysis
+- Removed the columns not needed currently for analysis including ingestion_timestamps and source_file
+- Fact Table:
+	- Merged (union) data of results and sprint (similar schema in silver for both)
+	- 'session_type' specifies the race type and contains string value "RACE" or "SPRINT"
+	- added columns 'is_win' and 'is_podium' 
+- Dimention Table:
+	- dim_races : Complete contextual info about races including necessary data about the circuits (race tracks)
+	- dim_constructors : details about the constructors and their nationality (using the reference lookup table)
+	- dim_drivers : details about drivers including their nationality
+- ref_nationality_region : It acts as a lookup table for finding the driver's nationality_region using his nationaility
+
+Jobs and Pipelines: 
+- Created a job with individual tasks for each table
+- added dependencies so next layer only executes after the previous layers
+- added time trigger to execute these jobs at regular intervals (test file and table update triggers as well)
+- job noticification also available for job success or failure (tested but not added)
+
+SQL Editor (Not relevant here): 
+- Created a query to compare the standing of 2 races over the season
+- Created a visualization for it and added it to a new dashboard
+
+Dashboards : 
+- Separate dashboards for driver standing, constructor standing, dominant drivers and constructors with visualizations like graphs and pie charts.
+- Standing show results filted by year
+- Dominant drivers and constructors are calculated using custom score based on championships won, race won and placed in podiums
+
+Incremental Batch Processing:
+- Data comes in batches with each batch representing the respective race of that season (year). Format : {year}-{race_number}
+- Data is partitioned by Batch id so new batches don't interfere with the existing ones, and recurring batches overwrite the previous data
+
+Bronze Incremental:
+- Used dbutils parameter for batch_id input
+- Added batch_id column to data
+- Reads the specific batch and overwrites that batch data in bronze table.
+
+Silver Incremental:
+- Used dbutils parameter for batch_id input, reads a specific batch data based on batch_id
+- updates the data in silver table if the data is from the same batch or new batch compared to the existing data in the silver table and older data is discarded.
+
+Gold Incremental: 
+- Used batch_id parameter to read specific batch data from silver table
+- Removed columns irrelevant in this context like url, batch_id, etc.
+- Merges the data to the already existing table similarly to silver incremental with no older batch check
+
+Incremental Batch Orchestration:
+- Two jobs created - One for notebooks and One for invoking the other job with available batch_id parameter
+
+Job For Tables (Child Job):
+- Created separate task for each notebook of each layer
+- Tasks organized for parallel execution (looks like a DAG)
+- Used Job Parameter to pass the value of p_batch_id to each Task of the Job
+
+Job For Orchestration (Parent Job):
+- Created a batch control table that keeps tracks of the batches being processed and already processed
+- Checks the file system for available batches (each folder represents a batch with form YYYY-MM)
+- Finds unprocessed batch and calls the Tables job with those batch_ids in sorted order
+- Calls itself again at the end to process when multiple batches arrive, has 1 max concurrent runs.
+- Added a file arrival trigger to the landing Volume to initiate autorun when batch arrives
