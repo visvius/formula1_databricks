@@ -105,6 +105,7 @@ SQL views built on top of the Gold Star Schema (`fact_session_results`, `dim_rac
 | Driver Championship Standings | Dominant Teams of All Time |
 | :---: | :---: |
 | <img src="./assets/incremental_driver_championship.png" alt="Driver Championship Standings Dashboard" width="400" /> | <img src="./assets/incremental_dominant_constructors.png" alt="Dominant Teams of All Time Dashboard" width="400" /> |
+
 ## Repository Structure
 
 The following directories are organized by pipeline stage and responsibility:
@@ -125,6 +126,9 @@ The following directories are organized by pipeline stage and responsibility:
   Contains the initial iteration of this project—an isolated full-load baseline pipeline with its own [`README.md`](./full_refresh/README.md) documenting its DAG, architecture, and execution flow (processes and overwrites the entire volume at once).
 * `/assets`
   Stores the architecture diagrams, job DAG screenshots, ER diagrams, and dashboard captures referenced in this README.
+* `/dataset`
+  Contains both the full-load dataset and the partitioned incremental race batches (`{year}-{race_number}` folders with `circuits.csv`, `races.csv`, `constructors.json`, `drivers.json`, `results.json`, and `sprints.json`) used in the `landing` volume.
+
 
 ## Setup & Execution
 
