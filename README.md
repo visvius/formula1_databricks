@@ -1,6 +1,6 @@
 # Formula 1 Data Pipeline (Databricks)
 
-## Project Overview
+## Overview
 
 An end-to-end **incremental batch data engineering pipeline** built on **Databricks** that ingests, cleans, models, and orchestrates Formula 1 racing data using **PySpark**, **Delta Lake**, and **Unity Catalog**. This project works with Formula 1 datasets covering drivers, constructors, circuits, races, sprint results, and race results. 
 
@@ -8,7 +8,7 @@ Designed around the **Medallion Architecture (Bronze → Silver → Gold)**, the
 
 A stateful **parent-child job orchestration** tracks batch completion in a Delta batch-control table, automatically triggers on new file arrivals, handles out-of-order/late-arriving batches safely, and populates a curated **Star Schema** ready for BI analytics and dashboards.
 
-### Architecture & Data Flow
+## Architecture & Data Flow
 
 ![Incremental Pipeline Architecture](./assets/incremental_architecture.png)
 
@@ -25,3 +25,76 @@ A stateful **parent-child job orchestration** tracks batch completion in a Delta
 * **Idempotent Incremental Loads:** Batch-partitioned Bronze overwrites and Silver/Gold merge logic prevent duplicate records on re-runs and discard older/stale batch data automatically.
 * **Stateful Parent-Child Orchestration:** A Delta batch-control table tracks `in-progress` and `complete` states, dispatching unprocessed batches in sorted order with a self-invocation loop for multiple batch arrivals (`max_concurrent_runs = 1` on the Parent Job to guarantee sequential execution).
 * **Separated Full-Refresh Baseline:** Maintains the historical full-load pipeline in a dedicated `./full_refresh` directory without interfering with the incremental DAG.
+
+## Tech Stack
+
+* **Platform & Compute:** Databricks (Serverless Compute & Workflows)
+* **Storage & Governance:** Delta Lake, Unity Catalog (Managed Volumes & Schemas)
+* **Data Processing:** PySpark, Spark SQL
+* **Orchestration:** Databricks Jobs & Pipelines
+* **Visualization:** Databricks AI/BI Dashboards
+* **Version Control:** Git
+
+## Data Modeling Strategy (Medallion Layers)
+
+The pipeline transforms raw Formula 1 race data across three progressive Delta Lake layers:
+
+### Bronze Layer (Raw Ingestion)
+* **Purpose:** Preserves raw source data as-is in its original structure for auditability and safe reprocessing.
+* **Key Operations:** Reads the 6 CSV/JSON datasets (`circuits`, `races`, `constructors`, `drivers`, `results`, `sprints`) for the active `batch_id` and performs batch-partitioned merges and overwrites into Bronze Delta tables for idempotency.
+
+<p align="center">
+  <img src="./assets/bronze_raw.png" alt="Bronze Layer ER Diagram" width="600" />
+</p>
+
+### Silver Layer (Cleaned & Standardized)
+* **Purpose:** Provides clean, formatted, and deduplicated entities with consistent `snake_case` naming ready for analytical modeling.
+* **Key Operations:**
+  * Drops non-analytical `url` fields and renames columns for contextual clarity (e.g., `lat`/`lng` → `latitude`/`longitude`, `grid` → `grid_position`, `laps` → `completed_laps`, `number` → `car_number`, `position` → `final_position`, `positionText` → `final_position_text`).
+  * Attaches audit lineage columns (`ingestion_timestamp`, `source_file`) to track data freshness and source.
+  * Applies `MERGE INTO` logic to update existing records while discarding older/stale batch data.
+
+<p align="center">
+  <img src="./assets/silver.png" alt="Silver Layer ER Diagram" width="600" />
+</p>
+
+### Gold Layer (Star Schema Modeling)
+* **Purpose:** Delivers an analytics-ready Star Schema optimized for BI queries, dashboarding, and season-over-season aggregations.
+* **Key Operations:**
+  * **Unified Fact Table (`fact_session_results`):** Combines Grand Prix (`results`) and Sprint (`sprints`) records into a single table distinguished by `session_type`, adding pre-computed performance flags (`is_win`, `is_podium`, `has_points`).
+  * **Conformed Dimensions:** Joins `races` and `circuits` into `dim_races` (with circuit locality and country), and enriches `dim_constructors` and `dim_drivers` with a `nationality_region` attribute.
+
+<p align="center">
+  <img src="./assets/gold.png" alt="Gold Layer Star Schema" width="600" />
+</p>
+
+## Workflow Orchestration
+
+The pipeline uses a **stateful parent-child orchestration pattern** in Databricks Workflows to process incoming `{year}-{race_number}` race batches sequentially, reliably, and idempotently.
+
+### Parent Orchestration Job
+
+<p align="center">
+  <img src="./assets/incremental_parent_job.png" alt="Parent Job DAG" />
+</p>
+
+* **File Arrival Trigger:** Automatically kicks off when new `{year}-{race_number}` batch folders land in the `landing` Unity Catalog Volume.
+* **Batch Discovery & Control Table:** Scans the landing volume against a Delta batch-control table to identify unprocessed batches, selects the next `batch_id` in sorted order, and marks it `in-progress` in batch-control table.
+* **Sequential Execution (`max_concurrent_runs = 1`):** Ensures batches are processed strictly in chronological order without race conditions on Silver/Gold merges.
+* **Self-Invocation Loop:** After the Child Job succeeds, the control table updates the batch status to `complete` and checks whether more unprocessed batches remain, re-invoking itself automatically until the backlog is cleared.
+
+#### Batch Control Table (State Tracking)
+To keep orchestration decoupled from transformation logic, a Delta control table records the lifecycle of each batch. Any lingering `in-progress` entries from interrupted runs are cleared when a new batch check runs, while successful runs are marked `complete`.
+
+<p align="center">
+  <img src="./assets/batch_control_table.png" alt="Batch Control Table" width="600" />
+</p>
+
+### Child Transformation Job
+
+<p align="center">
+  <img src="./assets/incremental_child_job.png" alt="Child Job DAG" width="600" />
+</p>
+
+Invoked by the Parent Job with the active `p_batch_id` parameter, the Child Job executes the Medallion layers (Bronze → Silver → Gold) documented in **Data Modeling Strategy** above, running independent table tasks in parallel.
+
