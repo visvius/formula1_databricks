@@ -100,12 +100,11 @@ Invoked by the Parent Job with the active `p_batch_id` parameter, the Child Job 
 
 ## Analytics & Dashboards
 
-SQL views built on top of the Gold Star Schema (`fact_session_results`, `dim_races`, `dim_constructors`, and `dim_drivers`) power **Databricks Dashboards**, tracking driver and constructor championship standings per season as well as the most dominant drivers of all time using a custom score calculated from championships won, race wins, and podium finishes.
+SQL views built on top of the Gold Star Schema (`fact_session_results`, `dim_races`, `dim_constructors`, and `dim_drivers`) power **Databricks Dashboards**, tracking driver and constructor championship standings per season as well as the most dominant drivers and teams of all time using a custom score calculated from championships won, race wins, and podium finishes.
 
-| Driver Standings & Performance | Constructor Standings & Dominance |
+| Driver Championship Standings | Dominant Teams of All Time |
 | :---: | :---: |
-| <img src="./assets/dashboard_drivers.png" alt="Driver Standings Dashboard" width="400" /> | <img src="./assets/dashboard_constructors.png" alt="Constructor Standings Dashboard" width="400" /> |
-
+| <img src="./assets/incremental_driver_championship.png" alt="Driver Championship Standings Dashboard" width="400" /> | <img src="./assets/incremental_dominant_constructors.png" alt="Dominant Teams of All Time Dashboard" width="400" /> |
 ## Repository Structure
 
 The following directories are organized by pipeline stage and responsibility:
